@@ -1,6 +1,10 @@
 #import <UIKit/UIKit.h>
 #import <PocketPalSpecs/PocketPalSpecs.h>
 #import <React/RCTInvalidating.h>
+// PocketPal-Swift.h re-declares the app's other Swift classes (DeepLinkModule,
+// ReactNativeDelegate); import their ObjC superclasses first so the header compiles.
+#import <React/RCTEventEmitter.h>
+#import <React/RCTDefaultReactNativeFactoryDelegate.h>
 #import "PocketPal-Swift.h"
 
 @interface ReservedRegions : NativeReservedRegionsSpecBase <NativeReservedRegionsSpec, RCTInvalidating>
