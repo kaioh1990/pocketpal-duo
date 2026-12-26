@@ -11,9 +11,6 @@ export const createStyles = ({
   isEditMode: boolean;
 }) =>
   StyleSheet.create({
-    container: {
-      flexDirection: 'column',
-    },
     palBtn: {
       height: 28,
       width: 28,

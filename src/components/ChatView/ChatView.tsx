@@ -1,6 +1,7 @@
 import * as React from 'react';
 import {
   FlatList,
+  I18nManager,
   FlatListProps,
   Platform,
   StatusBar,
@@ -28,6 +29,10 @@ import Reanimated, {
   useDerivedValue,
 } from 'react-native-reanimated';
 
+import {AdaptiveArrangement} from '../duo/AdaptiveArrangement';
+import {arrange} from '../duo/geometry';
+import type {Regions} from '../../specs/NativeReservedRegions';
+import {useReservedRegions} from '../duo/useReservedRegions';
 import {useComponentSize} from '../KeyboardAccessoryView/hooks';
 
 import {
@@ -126,6 +131,7 @@ dayjs.extend(calendar);
 export type ChatTopLevelProps = ChatInputTopLevelProps & MessageTopLevelProps;
 
 export interface ChatProps extends Omit<ChatTopLevelProps, 'onSendPress'> {
+  regions?: Regions;
   onSendPress: (
     message: MessageType.PartialText,
   ) => Promise<UndoneSend | undefined> | void;
@@ -242,6 +248,7 @@ function asrErrorMessage(kind: AsrErrorKind, l10n: L10n): string {
 /** Entry component, represents the complete chat */
 export const ChatView = observer(
   ({
+    regions: suppliedRegions,
     customContent,
     customDateHeaderText,
     dateFormat,
@@ -389,10 +396,15 @@ export const ChatView = observer(
     const {onLayout: onLayoutChatInput, size: chatInputHeight} =
       useComponentSize();
 
-    const bottomComponentHeight = React.useMemo(() => {
-      const height = chatInputHeight.height;
-      return height;
-    }, [chatInputHeight.height]);
+    const regions = useReservedRegions(suppliedRegions);
+    const {mode, primary} = arrange(
+      regions.screen,
+      regions.division,
+      I18nManager.isRTL ? 'leading' : 'trailing',
+    );
+    const bottomComponentHeight =
+      mode === 'unfolded' ? chatInputHeight.height : 0;
+    const tabletop = mode === 'tabletop';
 
     // ============ INITIAL INPUT TEXT HANDLING ============
     // Handle initial input text from deep linking
@@ -1029,7 +1041,7 @@ export const ChatView = observer(
     // (it returns to 0 only when the keyboard closes, not while it merely stops
     // moving — the previous in-flight gate dropped it too early on API ≤ 29).
     const headerStyle = useAnimatedStyle(() => ({
-      height: keyboardOcclusion.value,
+      height: tabletop ? 0 : keyboardOcclusion.value,
     }));
 
     // Render header (pending indicator + keyboard spacer). The
@@ -1116,7 +1128,9 @@ export const ChatView = observer(
                   20 /* padding */,
               },
             ]}>
-            <KeyboardStickyView offset={{closed: 0, opened: insets.bottom}}>
+            <KeyboardStickyView
+              enabled={!tabletop}
+              offset={{closed: 0, opened: insets.bottom}}>
               <TouchableOpacity
                 style={styles.scrollToBottomButton}
                 onPress={scrollToBottom}>
@@ -1147,6 +1161,7 @@ export const ChatView = observer(
         isStreaming,
         scrollToBottomAnimatedStyle,
         insets.bottom,
+        tabletop,
         scrollToBottom,
         theme.colors.onPrimary,
       ],
@@ -1192,119 +1207,135 @@ export const ChatView = observer(
         }, 0),
       [messages],
     );
+    // Read observable state here so MobX tracks it outside the pane callbacks.
+    const suggestions =
+      !messages.length &&
+      !isStreaming &&
+      !voiceModeOpen &&
+      modelStore.activeModelId !== undefined
+        ? activePal?.greeting?.suggestedPrompts
+        : undefined;
     // ============ COMPONENT RENDER ============
     return (
       <UserContext.Provider value={user}>
         <View
-          style={[styles.container, {backgroundColor: inputBackgroundColor}]}
-          onLayout={onLayout}>
-          {/* Header */}
-          <View style={styles.headerWrapper}>
+          style={[styles.container, {backgroundColor: inputBackgroundColor}]}>
+          <View
+            style={[
+              styles.headerWrapper,
+              mode === 'book' && styles.bookHeader,
+              mode === 'book' && {width: primary.width},
+            ]}>
             <ChatHeader />
           </View>
-
-          {/* Main chat container */}
           <Reanimated.View style={styles.chatContainer}>
-            {customContent}
-            {renderChatList()}
-
-            {/* Chat input */}
-            <Reanimated.View
-              onLayout={onLayoutChatInput}
-              style={[
-                styles.inputContainer,
-                inputContainerAnimatedStyle,
-                {backgroundColor: inputBackgroundColor},
-              ]}>
-              <BannerRow
-                messages={messages}
-                htmlPreviewCount={htmlPreviewCount}
-                canIncrease={canIncreaseContext}
-                onNewChat={() => chatSessionStore.resetActiveSession()}
-                onIncreaseContext={() => setIncreaseSheetOpen(true)}
-              />
-              {onVoiceModePress && voiceModeStore.isOpen ? (
-                <VoiceBar />
-              ) : (
-                <ChatInput
-                  {...{
-                    ...unwrap(inputProps),
-                    isStreaming,
-                    onSendPress: wrappedOnSendPress,
-                    onStopPress,
-                    chatInputHeight,
-                    inputBackgroundColor,
-                    onCancelEdit: handleCancelEdit,
-                    onPalBtnPress: () => setIsPickerVisible(!isPickerVisible),
-                    isStopVisible,
-                    isPickerVisible,
-                    sendButtonVisibilityMode,
-                    showImageUpload,
-                    isVisionEnabled,
-                    defaultImages: inputImages,
-                    onDefaultImagesChange: setInputImages,
-                    appendTranscript: composerShowsPromptText
-                      ? undefined
-                      : appendTranscript,
-                    onVoicePress:
-                      onVoiceModePress &&
-                      ((focusInput: () => void) => {
-                        Keyboard.dismiss();
-                        onVoiceModePress({
-                          openModelPicker: () => setIsPickerVisible(true),
-                          focusInput,
-                        });
-                      }),
-                    textInputProps: {
-                      ...textInputProps,
-                      ...(!composerShowsPromptText && {
-                        value: inputText,
-                        onChangeText: setInputText,
-                      }),
-                    },
-                  }}
-                />
+            <AdaptiveArrangement
+              regions={regions}
+              secondary={({mode: paneMode, transcript}) => (
+                <View
+                  style={[
+                    styles.container,
+                    paneMode === 'book' && {width: transcript.width},
+                  ]}
+                  onLayout={onLayout}>
+                  {customContent}
+                  {renderChatList()}
+                </View>
               )}
-            </Reanimated.View>
+              primary={() => (
+                <>
+                  {/* Chat input */}
+                  <Reanimated.View
+                    onLayout={onLayoutChatInput}
+                    style={[
+                      styles.inputContainer,
+                      inputContainerAnimatedStyle,
+                      {backgroundColor: inputBackgroundColor},
+                    ]}>
+                    <BannerRow
+                      messages={messages}
+                      htmlPreviewCount={htmlPreviewCount}
+                      canIncrease={canIncreaseContext}
+                      onNewChat={() => chatSessionStore.resetActiveSession()}
+                      onIncreaseContext={() => setIncreaseSheetOpen(true)}
+                    />
+                    {onVoiceModePress && voiceModeOpen ? (
+                      <VoiceBar />
+                    ) : (
+                      <ChatInput
+                        {...{
+                          ...unwrap(inputProps),
+                          isStreaming,
+                          onSendPress: wrappedOnSendPress,
+                          onStopPress,
+                          chatInputHeight,
+                          inputBackgroundColor,
+                          onCancelEdit: handleCancelEdit,
+                          onPalBtnPress: () =>
+                            setIsPickerVisible(!isPickerVisible),
+                          isStopVisible,
+                          isPickerVisible,
+                          sendButtonVisibilityMode,
+                          showImageUpload,
+                          isVisionEnabled,
+                          defaultImages: inputImages,
+                          onDefaultImagesChange: setInputImages,
+                          appendTranscript: composerShowsPromptText
+                            ? undefined
+                            : appendTranscript,
+                          onVoicePress:
+                            onVoiceModePress &&
+                            ((focusInput: () => void) => {
+                              Keyboard.dismiss();
+                              onVoiceModePress({
+                                openModelPicker: () => setIsPickerVisible(true),
+                                focusInput,
+                              });
+                            }),
+                          textInputProps: {
+                            ...textInputProps,
+                            ...(!composerShowsPromptText && {
+                              value: inputText,
+                              onChangeText: setInputText,
+                            }),
+                          },
+                        }}
+                      />
+                    )}
+                  </Reanimated.View>
 
-            {/* Suggested prompts — float above the input container, share
-                its keyboard-tracking transform so they rise together but
-                render as a sibling (no shared background / rounded top). */}
-            {messages.length === 0 &&
-            !isStreaming &&
-            !voiceModeOpen &&
-            modelStore.activeModelId !== undefined &&
-            activePal?.greeting?.suggestedPrompts &&
-            activePal.greeting.suggestedPrompts.length > 0 ? (
-              <Reanimated.View
-                pointerEvents="box-none"
-                style={[
-                  styles.suggestedPromptsOverlay,
-                  suggestedPromptsAnimatedStyle,
-                  {bottom: chatInputHeight.height},
-                ]}>
-                <SuggestedPromptsRow
-                  prompts={activePal.greeting.suggestedPrompts}
-                  onSelect={prompt =>
-                    wrappedOnSendPress({type: 'text', text: prompt})
-                  }
-                />
-              </Reanimated.View>
-            ) : null}
+                  {/* Share the keyboard translation without the input background. */}
+                  {suggestions?.length ? (
+                    <Reanimated.View
+                      pointerEvents="box-none"
+                      style={[
+                        styles.suggestedPromptsOverlay,
+                        suggestedPromptsAnimatedStyle,
+                        {bottom: chatInputHeight.height},
+                      ]}>
+                      <SuggestedPromptsRow
+                        prompts={suggestions}
+                        onSelect={prompt =>
+                          wrappedOnSendPress({type: 'text', text: prompt})
+                        }
+                      />
+                    </Reanimated.View>
+                  ) : null}
 
-            {/* Pal/Model picker sheet */}
-            {/* Conditionally render the sheet to avoid keyboard issues.
-            It makes the disappearing sudden, but it's better than the keyboard issue.*/}
-            {isPickerVisible && (
-              <ChatPalModelPickerSheet
-                isVisible={isPickerVisible}
-                onClose={() => setIsPickerVisible(false)}
-                onModelSelect={handleModelSelect}
-                onPalSelect={handlePalSelect}
-                onPalSettingsSelect={onPalSettingsSelect}
-                chatInputHeight={chatInputHeight.height}
-              />
-            )}
+                  {/* Unmount the picker on dismissal to release the keyboard. */}
+                  {isPickerVisible && (
+                    <ChatPalModelPickerSheet
+                      isVisible={isPickerVisible}
+                      onClose={() => setIsPickerVisible(false)}
+                      onModelSelect={handleModelSelect}
+                      onPalSelect={handlePalSelect}
+                      onPalSettingsSelect={onPalSettingsSelect}
+                      chatInputHeight={chatInputHeight.height}
+                    />
+                  )}
+                </>
+              )}
+            />
           </Reanimated.View>
 
           {/* Image viewer */}

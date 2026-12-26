@@ -411,6 +411,27 @@ describe('chat', () => {
       return {composer, type, send, switchTo};
     };
 
+    it('keeps the same draft and input while folding and unfolding', () => {
+      const screen = {x: 0, y: 0, width: 800, height: 600};
+      const open = {screen, division: [], occlusion: []};
+      const view = render(<ChatView {...props} regions={open} />, options);
+      const composer = () =>
+        view.getByPlaceholderText(
+          l10n.en.components.chatInput.inputPlaceholder,
+        );
+      const initial = composer();
+      fireEvent.changeText(initial, 'draft across folds');
+      for (const division of [
+        [{...screen, x: 390, width: 20}],
+        [{...screen, y: 290, height: 20}],
+        [],
+      ]) {
+        view.rerender(<ChatView {...props} regions={{...open, division}} />);
+        expect(composer()).toBe(initial);
+        expect(composer().props.value).toBe('draft across folds');
+      }
+    });
+
     it('saves typed text for the chat being left', () => {
       const {type, switchTo} = renderChat();
       type('foo');

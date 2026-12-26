@@ -73,6 +73,9 @@ export const createStyles = ({theme}: {theme: Theme}) =>
       backgroundColor: theme.colors.background,
       zIndex: 0,
     },
+    bookHeader: {
+      alignSelf: 'flex-end',
+    },
     headerWrapper: {
       zIndex: 100,
     },

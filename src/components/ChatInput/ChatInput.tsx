@@ -28,6 +28,7 @@ import {
 
 import {useTheme, useVoiceCapture} from '../../hooks';
 
+import {ReservedAreaContainer} from '../duo/ReservedAreaContainer';
 import {createStyles} from './styles';
 
 import {
@@ -435,7 +436,7 @@ export const ChatInput = observer(
         : reasoningEffort;
 
     return (
-      <View style={styles.container}>
+      <ReservedAreaContainer edge="bottom" edgeInsetHandled>
         <View style={styles.inputContainer}>
           {/* Edit Bar (when in edit mode) */}
           {isEditMode && (
@@ -769,7 +770,7 @@ export const ChatInput = observer(
             </View>
           )}
         </View>
-      </View>
+      </ReservedAreaContainer>
     );
   },
 );

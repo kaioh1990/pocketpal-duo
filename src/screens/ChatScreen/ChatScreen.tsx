@@ -15,6 +15,7 @@ import {
   VoiceSetupSheet,
   VoiceTeaser,
 } from '../../components';
+import {useReservedRegions} from '../../components/duo/useReservedRegions';
 import {PalSheet} from '../../components/PalsSheets';
 
 import {useChatSession, useVoiceMode} from '../../hooks';
@@ -65,6 +66,7 @@ export const ChatScreen: React.FC = observer(() => {
     id: string;
     sessionId: string;
   } | null>(null);
+  const regions = useReservedRegions();
   const l10n = React.useContext(L10nContext);
 
   const activePalId = chatSessionStore.activePalId;
@@ -310,6 +312,7 @@ export const ChatScreen: React.FC = observer(() => {
         importantForAccessibility={chatCovered ? 'no-hide-descendants' : 'auto'}
         accessibilityElementsHidden={chatCovered}>
         <ChatView
+          regions={regions}
           renderBubble={renderBubble}
           messages={chatSessionStore.currentSessionMessages}
           activePal={activePal}
